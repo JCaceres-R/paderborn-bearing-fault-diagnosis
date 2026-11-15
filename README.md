@@ -55,7 +55,7 @@ The central research questions are:
 
 Mixed-damage bearings (KB codes) are excluded due to ambiguous labeling.
 
-> The dataset is not included in this repository. Download it directly from the [Paderborn Bearing Data Center](https://www.kaggle.com/datasets/dippatel03/paderborn-db) and place the `.mat` files under `data/raw/`.
+> The dataset is not included in this repository. Download it from the official [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter) (a [Kaggle mirror](https://www.kaggle.com/datasets/dippatel03/paderborn-db) is also available) and place the `.mat` files under `data/raw/`. See [`data/README.md`](data/README.md) for the expected processed files.
 
 ---
 
@@ -65,18 +65,26 @@ Mixed-damage bearings (KB codes) are excluded due to ambiguous labeling.
 paderborn-bearing-fault-diagnosis/
 │
 ├── data/
-│   ├── raw/              # .mat files from Paderborn (not tracked by git)
-│   └── processed/        # Windowed tensors and feature matrices (generated)
+│   ├── raw/                  # .mat files from Paderborn (not tracked by git)
+│   ├── processed/            # Windowed tensors and feature matrices (not tracked by git)
+│   └── README.md             # How to obtain and lay out the data
 │
-├── models/               # CNN architecture definitions and training scripts
+├── models/
+│   ├── mcsa_cnn_fft.py       # Deliverable 1 — 1D-CNN on log-FFT spectra, LOBO evaluation
+│   ├── cnn_lobo_v12.py       # Deliverable 2 — SOM-purity feature selection + CNN (best: 74.3%)
+│   └── cnn_lobo_v13.py       # Deliverable 2 — SOM inter/intra-class distance selection + CNN
 │
-├── som/                  # Self-Organizing Map training and purity analysis
+├── som/
+│   └── som_paderborn_v3.py   # Deliverable 2 — 50×50 SOM visualization of the feature space (E4)
 │
-├── docs/                 # Deliverable reports (PDF)
+├── docs/                     # Deliverable reports and project proposal (PDF)
 │
+├── requirements.txt
 ├── LICENSE
 └── README.md
 ```
+
+All scripts read their input from `data/processed/` by default. To use a different folder, set the `PADERBORN_DATA_DIR` environment variable.
 
 ---
 
@@ -150,7 +158,11 @@ BPFI ≈ 123.6 Hz
 
 *SOM assignment accuracy without LOBO restriction; not directly comparable.
 
-**SOM configuration:** 50×50 grid, 500,000 iterations, trained on Top-80 normalized features. Each neuron labeled by majority class of activating samples.
+**SOM configurations** (both SOMs are implemented from scratch in NumPy, with no external SOM library):
+
+- *Visualization SOM (E4, `som/som_paderborn_v3.py`):* 50×50 grid, 500,000 iterations, trained on the Top-80 features ranked by variance (unsupervised) after robust scaling. Each neuron is labeled by the majority class of the samples it activates.
+- *SOM purity selection (E6, `models/cnn_lobo_v12.py`):* one small 5×5 SOM per feature (20,000 iterations each). Each feature is scored by the mean class purity of its active neurons, and the Top-30 features are passed to the CNN.
+- *Alternative, `models/cnn_lobo_v13.py`:* a single 25×25 SOM over all features. Each feature is ranked by its inter-/intra-class distance ratio in BMU space.
 
 **SOM purity vs. F-score selection:** F-score (ANOVA) favors vibration features that are discriminative within bearings but do not generalize. SOM purity selects features with topologically separated class activations **regardless of bearing identity** — it favors current signal descriptors (`C2_tail_ratio`, `C1_tail_ratio`, `C2_diff_energy`) that are more stable across physical bearings.
 
@@ -203,29 +215,35 @@ pip install -r requirements.txt
 
 **Main dependencies:**
 - Python ≥ 3.9
-- PyTorch
-- NumPy, SciPy
+- PyTorch (a CUDA GPU is used automatically if available)
+- NumPy, pandas
 - scikit-learn
-- minisom (for SOM training)
 - matplotlib, seaborn
+- tqdm
+
+The SOMs are implemented directly in NumPy, so no SOM library is required.
 
 ---
 
 ## Usage
 
+First place the processed `.npy` files in `data/processed/` (see [`data/README.md`](data/README.md)). Then run the scripts from the repository root:
+
 ```bash
-# 1. Preprocess raw .mat files → windowed tensors
-python data/preprocess.py --overlap 0.25 --window 4096
+# Deliverable 1 — 1D-CNN on log-FFT spectra (needs X_ventanas_4096.npy / Y_ventanas_4096.npy)
+python models/mcsa_cnn_fft.py
 
-# 2. Extract 272 features per window
-python data/extract_features.py
+# Deliverable 2 — SOM visualization of the feature space (E4)
+python som/som_paderborn_v3.py
 
-# 3. Train SOM and compute purity ranking
-python som/train_som.py --grid 50 --iterations 500000
+# Deliverable 2 — SOM-purity feature selection + CNN under LOBO (E6, best result)
+python models/cnn_lobo_v12.py
 
-# 4. Run LOBO evaluation (CNN on Top-30 SOM features)
-python models/train_lobo.py --features som_top30 --classes 5
+# Deliverable 2 — alternative: SOM inter/intra-class distance selection + CNN
+python models/cnn_lobo_v13.py
 ```
+
+Each script prints per-fold metrics and saves its figures (confusion matrices, convergence curves, SOM maps) as `.png` files in the working directory.
 
 ---
 

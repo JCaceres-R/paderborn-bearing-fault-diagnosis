@@ -1,25 +1,38 @@
 # Data
 
-Los archivos `.npy` no están versionados por su tamaño (~4 GB).
+Los archivos de datos (`.mat` y `.npy`) no están versionados por su tamaño (~4 GB).
 
 ## Descarga del dataset original
 
-1. Ir a https://mb.uni-paderborn.de/kat/forschung/datacenter/bearing-datacenter/
-2. Descargar los archivos de los rodamientos listados en `docs/`
-3. Filtrar: 1500 RPM, excluir casos KB (mixed fault)
+1. Descargar el dataset desde el [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter). También hay un [mirror en Kaggle](https://www.kaggle.com/datasets/dippatel03/paderborn-db).
+2. Descargar los rodamientos que se listan en el README principal y en los informes de `docs/`.
+3. Filtrar las mediciones a 1500 RPM y excluir los rodamientos KB (daño mixto).
+4. Colocar los archivos `.mat` en `data/raw/`.
 
-## Generar los archivos .npy
+## Archivos esperados en `data/processed/`
 
-Una vez descargado el dataset raw, ejecutar en orden:
+Los scripts leen por defecto desde `data/processed/`. Para usar otra carpeta, define la variable de entorno `PADERBORN_DATA_DIR`:
 
-# 1. Ventaneo y fusión de canales
-python preprocessing/ventaneo.py
+```bash
+# Linux / macOS
+export PADERBORN_DATA_DIR=/ruta/a/los/npy
 
-# 2. Extracción de features (272 descriptores)
-python features/feature_extraction.py
+# Windows (PowerShell)
+$env:PADERBORN_DATA_DIR = "C:\ruta\a\los\npy"
+```
 
-## Archivos esperados en data/
-- X_feat_crudos.npy       # (N, 272) features
-- Y_labels_crudos.npy     # (N,) etiquetas
-- Y_codigos_crudos.npy    # (N,) códigos de rodamiento
-- feature_names_crudos.npy
+**Entregable 1 — señal cruda** (lo usa `models/mcsa_cnn_fft.py`):
+
+| Archivo | Contenido |
+|---------|-----------|
+| `X_ventanas_4096.npy` | `(N, C, 4096)` ventanas de señal, una fila por ventana |
+| `Y_ventanas_4096.npy` | `(N,)` nombre de la medición de origen; el código del rodamiento es el 4.º campo separado por `_` (p. ej. `N15_M07_F10_K001_1` → `K001`) |
+
+**Entregable 2 — features** (lo usan `models/cnn_lobo_v12.py`, `models/cnn_lobo_v13.py` y `som/som_paderborn_v3.py`):
+
+| Archivo | Contenido |
+|---------|-----------|
+| `X_feat_crudos.npy` | `(N, 272)` matriz de features |
+| `Y_codigos_crudos.npy` | `(N,)` código del rodamiento de cada ventana (p. ej. `K001`, `KA04`) |
+| `feature_names_crudos.npy` | `(272,)` nombres de las features |
+| `Y_labels_crudos.npy` | `(N,)` etiquetas (los scripts actuales no lo usan: derivan la clase del código del rodamiento) |

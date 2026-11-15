@@ -1,4 +1,6 @@
+import os
 import sys
+from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8')
 
 import torch
@@ -55,9 +57,14 @@ TRAIN_FIJO = {
 }
 TODOS_RODS = LOBO_TEST + [r for rods in TRAIN_FIJO.values() for r in rods]
 
-RUTA_X     = r"\X_feat_crudos.npy"
-RUTA_COD   = r"\Y_codigos_crudos.npy"
-RUTA_NAMES = r"\feature_names_crudos.npy"
+# Por defecto se leen de <repo>/data/processed. Para usar otra carpeta,
+# definir la variable de entorno PADERBORN_DATA_DIR.
+DATA_DIR   = Path(os.environ.get(
+    "PADERBORN_DATA_DIR",
+    Path(__file__).resolve().parent.parent / "data" / "processed"))
+RUTA_X     = DATA_DIR / "X_feat_crudos.npy"
+RUTA_COD   = DATA_DIR / "Y_codigos_crudos.npy"
+RUTA_NAMES = DATA_DIR / "feature_names_crudos.npy"
 
 # ── Parametros SOM ────────────────────────────────────────────────────────────
 SOM_ROWS    = 5          # grilla pequena por feature

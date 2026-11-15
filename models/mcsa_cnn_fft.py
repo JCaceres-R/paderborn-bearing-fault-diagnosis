@@ -1,4 +1,6 @@
+import os
 import sys
+from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8')
 
 import torch
@@ -172,8 +174,13 @@ def normalizar_por_canal(X_train, X_test):
 # BUCLE LOBO — CON TODAS LAS CORRECCIONES
 # =============================================================================
 def ejecutar_lobo_oficial():
-    ruta_x = r"C:\Users\USER\Desktop\IC2\proyecto\Dataset_Ventaneado\X_ventanas_4096.npy"
-    ruta_y = r"C:\Users\USER\Desktop\IC2\proyecto\Dataset_Ventaneado\Y_ventanas_4096.npy"
+    # Por defecto se leen de <repo>/data/processed (ver data/README.md).
+    # Para usar otra carpeta, definir la variable de entorno PADERBORN_DATA_DIR.
+    data_dir = Path(os.environ.get(
+        "PADERBORN_DATA_DIR",
+        Path(__file__).resolve().parent.parent / "data" / "processed"))
+    ruta_x = data_dir / "X_ventanas_4096.npy"
+    ruta_y = data_dir / "Y_ventanas_4096.npy"
 
     # --- Detectar GPU ---
     if torch.cuda.is_available():
