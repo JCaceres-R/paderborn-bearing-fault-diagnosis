@@ -4,7 +4,11 @@
 > Johan Sebastián Cáceres Rodríguez · Joel Eduardo Reyes Barrios  
 > Universidad Distrital Francisco José de Caldas · 2026
 
-End-to-end pipeline for bearing fault diagnosis using the [Paderborn University Bearing Data Center](https://www.kaggle.com/datasets/dippatel03/paderborn-db) dataset. The project covers two paradigms — raw signal learning with 1D-CNNs and handcrafted feature engineering with SOM-guided selection — evaluated exclusively under a strict **Leave-One-Bearing-Out (LOBO)** protocol that measures real cross-bearing generalization instead of inflated random-split accuracy.
+End-to-end pipeline for bearing fault diagnosis on the [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter) dataset. The project covers two approaches: learning from raw signals with 1D-CNNs, and handcrafted feature engineering with SOM-guided feature selection. Both are evaluated only under a strict **Leave-One-Bearing-Out (LOBO)** protocol, which measures how well a model generalizes to new physical bearings. Random window splits give inflated accuracy instead.
+
+> 📄 **Main document: [Technical Report (English)](docs/technical_report.md)** · [PDF](docs/technical_report.pdf)
+>
+> The technical report contains the full methodology, all results, reproduction instructions and a list of corrections to the original course reports. The original reports (in Spanish) are kept in [`docs/archive/`](docs/archive/). This README is a summary.
 
 ---
 
@@ -45,15 +49,15 @@ The central research questions are:
 | C2 | Motor phase current (phase 2) |
 | Vib | Radial vibration accelerometer |
 
-**Bearing selection (15 bearings, 3 classes):**
+**Deliverable 1 bearings** (15 bearings, 3 classes: the healthy and real-damage bearings of Lessmeier et al. [1]):
 
 | Class | Bearings |
 |-------|----------|
 | Healthy (H) | K001, K002, K003, K004, K005 |
-| Inner Race (IR) | KI01, KI03, KI05, KI07, KI08 |
-| Outer Race (OR) | KA01, KA03, KA05, KA06, KA07 |
+| Inner Race (IR) | KI04, KI14, KI16, KI18, KI21 |
+| Outer Race (OR) | KA04, KA15, KA16, KA22, KA30 |
 
-Mixed-damage bearings (KB codes) are excluded due to ambiguous labeling.
+Deliverable 2 uses a larger set (healthy, artificial and real damage) with five classes. See Section 2.2 of the [technical report](docs/technical_report.md#22-bearings-used) for the full mapping. Mixed-damage bearings (KB codes) are excluded because their labels are ambiguous.
 
 > The dataset is not included in this repository. Download it from the official [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter) (a [Kaggle mirror](https://www.kaggle.com/datasets/dippatel03/paderborn-db) is also available) and place the `.mat` files under `data/raw/`. See [`data/README.md`](data/README.md) for the expected processed files.
 
@@ -77,7 +81,10 @@ paderborn-bearing-fault-diagnosis/
 ├── som/
 │   └── som_paderborn_v3.py   # Deliverable 2 — 50×50 SOM visualization of the feature space (E4)
 │
-├── docs/                     # Deliverable reports and project proposal (PDF)
+├── docs/
+│   ├── technical_report.md   # Main document (English), also as technical_report.pdf
+│   ├── figures/              # Figures used by the technical report
+│   └── archive/              # Original course reports (Spanish, PDF)
 │
 ├── requirements.txt
 ├── LICENSE
@@ -106,16 +113,16 @@ Each window inherits the label of its source bearing. Normalization (mean/std) i
 
 Six experimental configurations evaluated the impact of signal representation and sensor fusion:
 
-| Experiment | Input | Acc. Train | Acc. LOBO |
+| Experiment | Input | Acc. Train | Acc. LOBO (mean over 15 bearings) |
 |------------|-------|-----------|-----------|
-| E1 — Raw signal (baseline) | C1, time-domain | — | ~16% |
-| E2 — Log-FFT | C1, frequency | 91.9% | 45.6% |
-| E3 — Log-FFT + dropout + class weights | C1, frequency | 97.9% | **51.7%** |
+| E1 — Raw signal (baseline) | current, time domain | — | ~16% |
+| E2 — Log-FFT | C1 + C2, frequency | 91.9% | 45.6% |
+| E3 — Log-FFT + dropout + class weights | C1 + C2, frequency | 97.9% | **51.7%** |
 | E4 — Sensor fusion, no FFT | C1 + C2 + Vib, time | 100% | 49.2% |
-| E5 — Log-FFT, 25% overlap | C1, frequency | 96.6% | 51.3% |
+| E5 — Log-FFT, 25% overlap | C1 + C2, frequency | 96.6% | 51.3% |
 | E6 — Sensor fusion + Log-FFT | C1 + C2 + Vib, frequency | 100% | 49.0% |
 
-**Architecture:** 3× Conv1D blocks (Conv → BN → ReLU → MaxPool) → Dense layers with Dropout → Softmax (3 classes). Input shape: `[B × 3 × 2049]`. Trained with AdamW, StepLR scheduler, 60 epochs, batch size 128.
+**Architecture:** 3× Conv1D blocks (Conv → BN → ReLU → MaxPool) → Dense layers with Dropout → 3 classes. The log-magnitude FFT is computed inside the model, giving an input of shape `[B × C × 2049]`, with C = 2 (currents) or C = 3 (fusion). Trained with Adam (weight decay 1e-4), StepLR (step 20, γ = 0.5), 60 epochs, batch size 128 and balanced class weights.
 
 **Classical baselines from Lessmeier et al. [1]:**
 
@@ -151,12 +158,15 @@ BPFI ≈ 123.6 Hz
 | Exp. | Classes | Feature selection | Acc. LOBO | Reason for change |
 |------|---------|-------------------|-----------|-------------------|
 | E1 | 7 subtypes | Top-50 F-score | 35.5% | Starting point |
-| E2 | 5 (EDM unified) | Top-80 F-score | 60.4% | EDM confusion in E1 |
-| E3 | 5 (no EDM) | Top-80 F-score | 65.6% | EDM not evaluable (0%) |
-| E4 | — (SOM visualization) | — | 67.9%* | Feature space diagnosis |
+| E2 | 5 (EDM unified) | Top-80 F-score | 60.4% | Same-mechanism IR/OR confusion in E1 |
+| E3 | 5 (no EDM) | Top-80 F-score | 65.6% | EDM fold at 0% in E2 |
+| E4 | — (SOM visualization) | Top-80 variance | 67.9%* | Feature space diagnosis |
+| E5 | — (feature ranking) | SOM purity | — | Ranking used by E6 |
 | **E6** | **5 (no EDM)** | **Top-30 SOM purity** | **74.3%** | **SOM purity hypothesis** |
 
 *SOM assignment accuracy without LOBO restriction; not directly comparable.
+
+The original reports for E1–E3 contain bearing-label inconsistencies, which are documented in Appendix A of the [technical report](docs/technical_report.md). E6 uses the corrected mapping.
 
 **SOM configurations** (both SOMs are implemented from scratch in NumPy, with no external SOM library):
 
@@ -176,15 +186,19 @@ BPFI ≈ 123.6 Hz
 | CNN on features (F-score) | Top-80, 5 classes | 65.6% | −2.9 pp |
 | **CNN on features (SOM purity)** | **Top-30, 5 classes** | **74.3%** | **+5.8 pp** |
 
-Per-class breakdown for best model (E6, Top-30 SOM purity):
+The rows use different bearing sets, class taxonomies and fold counts, and the SVM baseline comes from a different setup [1]. Treat these differences as indicative, not as a controlled comparison.
 
-| Class | Acc. LOBO |
+Per-bearing breakdown for the best model (E6, Top-30 SOM purity), one held-out bearing per class:
+
+| Class (held-out bearing) | Acc. LOBO |
 |-------|-----------|
-| Healthy | 100.0% |
-| IR (all subtypes) | 78.5% |
-| OR-Wear (fatigue) | 88.8% |
-| OR-Drilled | 67.1% |
-| OR-Engraved | 36.9% |
+| Healthy (K003) | 100.0% |
+| IR (KI07) | 78.5% |
+| OR-Wear (KA22) | 88.8% |
+| OR-Drilled (KA09) | 67.1% |
+| OR-Engraved (KA06) | 36.9% |
+
+> **Caveat:** the SOM-purity ranking is computed once using the labels of all bearings, including the held-out ones. The 74.3% may therefore be optimistic. See Section 7 of the technical report.
 
 ---
 
@@ -192,13 +206,13 @@ Per-class breakdown for best model (E6, Top-30 SOM purity):
 
 **1. LOBO exposes memorization.** A ~50 pp gap between train and test accuracy confirms that models memorize bearing-specific signatures rather than learning generalizable fault physics. Random window splits produce artificially optimistic metrics.
 
-**2. Log-FFT is the most impactful single improvement.** Moving from raw time-domain to log-scale frequency representation yielded +35 pp in LOBO accuracy (16% → 51%).
+**2. Log-FFT is the most impactful single improvement.** Moving from the raw time-domain signal to the log-scale frequency representation raised LOBO accuracy by about 35 pp (16% → 51%).
 
 **3. Sensor fusion does not resolve fault-type confusion.** Adding vibration improves healthy-state detection but does not help discriminate IR from OR damage. The bottleneck is representation, not channel count.
 
-**4. EDM is structurally non-evaluable under LOBO** with this dataset. IR-EDM and OR-EDM are mutually confused at 65–84% rates because the EDM discharge signature dominates over BPFI/BPFO localization information.
+**4. Damage mechanism dominates damage location.** An IR bearing and an OR bearing damaged with the same artificial tool (electric engraving) are confused with each other in 65–84% of their windows. The signature of the mechanism outweighs the BPFI/BPFO localization information. Subtypes represented by a single bearing (for example EDM: KA01, KI01) cannot be evaluated fairly under LOBO.
 
-**5. Unsupervised feature selection (SOM purity) outperforms supervised selection (ANOVA F-score).** 30 SOM-purity features achieve 74.3% vs. 65.6% with 80 F-score features, using the same class taxonomy. Current signal descriptors that ANOVA ignores are the most topologically stable across physical bearings.
+**5. Unsupervised feature selection (SOM purity) outperforms supervised selection (ANOVA F-score).** 30 SOM-purity features achieve 74.3%, against 65.6% with 80 F-score features, using the same class taxonomy. Current-signal descriptors that ANOVA ignores are the most topologically stable across physical bearings. This result is subject to the caveat above.
 
 ---
 

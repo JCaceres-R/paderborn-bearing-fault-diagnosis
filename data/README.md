@@ -5,7 +5,7 @@ Los archivos de datos (`.mat` y `.npy`) no están versionados por su tamaño (~4
 ## Descarga del dataset original
 
 1. Descargar el dataset desde el [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter). También hay un [mirror en Kaggle](https://www.kaggle.com/datasets/dippatel03/paderborn-db).
-2. Descargar los rodamientos que se listan en el README principal y en los informes de `docs/`.
+2. Descargar los rodamientos que se listan en la sección 2.2 del [informe técnico](../docs/technical_report.md#22-bearings-used).
 3. Filtrar las mediciones a 1500 RPM y excluir los rodamientos KB (daño mixto).
 4. Colocar los archivos `.mat` en `data/raw/`.
 
