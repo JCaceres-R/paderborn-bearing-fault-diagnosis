@@ -41,13 +41,22 @@ The central research questions are:
 
 ## Dataset
 
-**Paderborn University Bearing Data Center** — FAG 6203-2RSR bearings operating at **1500 RPM**, 1000 N load, 0.7 Nm torque. Three synchronous channels sampled at **f_s = 64 kHz**:
+**Paderborn University Bearing Data Center** — FAG 6203-2RSR bearings recorded at **900 and 1500 RPM**. Three synchronous channels sampled at **f_s = 64 kHz**:
 
 | Channel | Description |
 |---------|-------------|
 | C1 | Motor phase current (phase 1) |
 | C2 | Motor phase current (phase 2) |
 | Vib | Radial vibration accelerometer |
+
+The experiments pool the four operating conditions of the dataset. About 75% of the windows are at 1500 RPM and 25% at 900 RPM:
+
+| File prefix | Speed | Torque | Radial force |
+|-------------|-------|--------|--------------|
+| `N15_M07_F10` | 1500 RPM | 0.7 Nm | 1000 N |
+| `N15_M01_F10` | 1500 RPM | 0.1 Nm | 1000 N |
+| `N15_M07_F04` | 1500 RPM | 0.7 Nm | 400 N |
+| `N09_M07_F10` | 900 RPM | 0.7 Nm | 1000 N |
 
 **Deliverable 1 bearings** (15 bearings, 3 classes: the healthy and real-damage bearings of Lessmeier et al. [1]):
 
@@ -59,7 +68,7 @@ The central research questions are:
 
 Deliverable 2 uses a larger set (healthy, artificial and real damage) with five classes. See Section 2.2 of the [technical report](docs/technical_report.md#22-bearings-used) for the full mapping. Mixed-damage bearings (KB codes) are excluded because their labels are ambiguous.
 
-> The dataset is not included in this repository. Download it from the official [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter) (a [Kaggle mirror](https://www.kaggle.com/datasets/dippatel03/paderborn-db) is also available) and place the `.mat` files under `data/raw/`. See [`data/README.md`](data/README.md) for the expected processed files.
+> The dataset (about 20 GB) is not included in this repository. Download it from the official [Paderborn University Bearing DataCenter](https://mb.uni-paderborn.de/kat/forschung/kat-datacenter/bearing-datacenter) (a [Kaggle mirror](https://www.kaggle.com/datasets/dippatel03/paderborn-db) is also available) and place the `.mat` files under `data/raw/`. See [`data/README.md`](data/README.md) for the expected processed files.
 
 ---
 
@@ -73,8 +82,16 @@ paderborn-bearing-fault-diagnosis/
 │   ├── processed/            # Windowed tensors and feature matrices (not tracked by git)
 │   └── README.md             # How to obtain and lay out the data
 │
+├── preprocessing/
+│   ├── ventaneo_dataset.py   # Deliverable 1 — .mat files to 4096-sample windows
+│   └── extractor_features.py # Deliverable 2 — .mat files to the 272-feature matrix
+│
 ├── models/
 │   ├── mcsa_cnn_fft.py       # Deliverable 1 — 1D-CNN on log-FFT spectra, LOBO evaluation
+│   ├── mcsa_cnn_fft_3canales.py  # Deliverable 1 — sensor fusion + log-FFT (E6)
+│   ├── cnn_lobo_7clases.py   # Deliverable 2 — 7 damage subtypes (E1)
+│   ├── cnn_lobo_v6.py        # Deliverable 2 — 5 classes with EDM (E2)
+│   ├── cnn_lobo_v9.py        # Deliverable 2 — 5 classes, Top-80 F-score (E3)
 │   ├── cnn_lobo_v12.py       # Deliverable 2 — SOM-purity feature selection + CNN (best: 74.3%)
 │   └── cnn_lobo_v13.py       # Deliverable 2 — SOM inter/intra-class distance selection + CNN
 │
@@ -91,7 +108,7 @@ paderborn-bearing-fault-diagnosis/
 └── README.md
 ```
 
-All scripts read their input from `data/processed/` by default. To use a different folder, set the `PADERBORN_DATA_DIR` environment variable.
+The preprocessing scripts read the `.mat` files from `data/raw/` (`PADERBORN_RAW_DIR` to change it). All scripts use `data/processed/` for the processed files (`PADERBORN_DATA_DIR` to change it).
 
 ---
 
@@ -99,7 +116,12 @@ All scripts read their input from `data/processed/` by default. To use a differe
 
 ### Windowing
 
-All signals are segmented with a **sliding window** of L = 4096 samples (~64 ms at 64 kHz), which captures ≈1.6 full shaft revolutions at 1500 RPM. Two overlap configurations were tested: 50% and 25%.
+All signals are segmented with a **sliding window**:
+
+| | Window L | Duration | Overlap | Shaft revolutions (1500 / 900 RPM) |
+|---|---|---|---|---|
+| Deliverable 1 | 4096 samples | 64 ms | 50% and 25% | 1.6 / 0.96 |
+| Deliverable 2 | 5120 samples | 80 ms | 25% | 2.0 / 1.2 |
 
 ```
 stride S = L × (1 − overlap)
@@ -137,21 +159,25 @@ Six experimental configurations evaluated the impact of signal representation an
 
 ### Deliverable 2 — Feature Engineering + SOM
 
-**Feature extraction:** 272 descriptors per window across 4 blocks applied to each of the 3 channels:
+**Feature extraction** (`preprocessing/extractor_features.py`): 272 descriptors per window, 87 for each of the 3 channels plus 11 that relate the channels to each other:
 
 | Block | Features |
 |-------|----------|
-| Temporal | RMS, kurtosis, crest factor, shape factor, skewness, Hilbert envelope kurtosis |
+| Temporal | Kurtosis, skewness, crest, shape and impulse factors, tail ratio, difference energy, zero-crossing rate |
 | Spectral (log-FFT bands) | Energy in 32 log-spaced bands, normalized to total power |
-| Fault frequencies | Energy at BPFO, BPFI and first 2 harmonics (±5 Hz window); BPFI/BPFO ratio; spectral centroid |
+| Spectral shape and fault frequencies | Spectral centroid, dispersion and entropy; energy at BPFO, BPFI, FTF and BSF with 4 harmonics (±3 Hz window) |
 | Hilbert envelope | Envelope kurtosis, envelope spectral energy at BPFO/BPFI, AM modulation regularity |
 | Wavelet Packet (WPD) | Relative energy of 16 terminal nodes, db4, level 4 |
+| Inter-channel | Current–current and current–vibration correlations and ratios |
 
-**Fault frequencies for FAG 6203-2RSR (N_b=8, d=6.75mm, D=28.5mm, f_r=25Hz):**
-```
-BPFO ≈ 76.4 Hz
-BPFI ≈ 123.6 Hz
-```
+**Fault frequencies for FAG 6203-2RSR (N_b=8, d=6.75mm, D=28.5mm):**
+
+| Speed | f_r | BPFO | BPFI |
+|-------|-----|------|------|
+| 1500 RPM | 25 Hz | 76.4 Hz | 123.6 Hz |
+| 900 RPM | 15 Hz | 45.8 Hz | 74.2 Hz |
+
+The features use the 1500 RPM values for all windows, which is a limitation for the 900 RPM recordings (Section 7 of the technical report).
 
 **Iterative experiment progression:**
 
@@ -198,7 +224,7 @@ Per-bearing breakdown for the best model (E6, Top-30 SOM purity), one held-out b
 | OR-Drilled (KA09) | 67.1% |
 | OR-Engraved (KA06) | 36.9% |
 
-> **Caveat:** the SOM-purity ranking is computed once using the labels of all bearings, including the held-out ones. The 74.3% may therefore be optimistic. See Section 7 of the technical report.
+> **Caveat:** the SOM-purity ranking is computed once using the labels of all bearings, including the held-out ones. The 74.3% may therefore be optimistic. It is also an average over the 900 and 1500 RPM recordings. See Section 7 of the technical report.
 
 ---
 
@@ -230,7 +256,8 @@ pip install -r requirements.txt
 **Main dependencies:**
 - Python ≥ 3.9
 - PyTorch (a CUDA GPU is used automatically if available)
-- NumPy, pandas
+- NumPy, SciPy, pandas
+- PyWavelets
 - scikit-learn
 - matplotlib, seaborn
 - tqdm
@@ -241,11 +268,21 @@ The SOMs are implemented directly in NumPy, so no SOM library is required.
 
 ## Usage
 
-First place the processed `.npy` files in `data/processed/` (see [`data/README.md`](data/README.md)). Then run the scripts from the repository root:
+Place the `.mat` files in `data/raw/` and run the scripts from the repository root. See [`data/README.md`](data/README.md) for file sizes and options.
 
 ```bash
+# 1. Preprocessing: windows for Deliverable 1 and feature matrix for Deliverable 2
+python preprocessing/ventaneo_dataset.py
+python preprocessing/extractor_features.py
+
+# 2. Experiments
 # Deliverable 1 — 1D-CNN on log-FFT spectra (needs X_ventanas_4096.npy / Y_ventanas_4096.npy)
 python models/mcsa_cnn_fft.py
+
+# Deliverable 2 — F-score selection: 7 subtypes (E1), with EDM (E2), without an EDM class (E3)
+python models/cnn_lobo_7clases.py
+python models/cnn_lobo_v6.py
+python models/cnn_lobo_v9.py
 
 # Deliverable 2 — SOM visualization of the feature space (E4)
 python som/som_paderborn_v3.py
