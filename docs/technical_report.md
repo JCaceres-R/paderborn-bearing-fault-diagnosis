@@ -7,12 +7,14 @@ Computational Intelligence (*Inteligencia Computacional*), Final Project
 Universidad Distrital Francisco José de Caldas, 2026
 
 > **About this document.** This is the main reference document of the project. It consolidates and supersedes the three original reports, which were written in Spanish: the project proposal (March 2026), Deliverable 1 (April 2026) and Deliverable 2 (June 2026). The originals are kept unchanged in [`archive/`](archive/). While preparing this edition, the results were checked against the code in this repository and against the figures in the original reports. Every correction made relative to the originals is listed in [Appendix A](#appendix-a--errata-relative-to-the-original-reports). The numerical results are reported exactly as obtained. No experiment was re-run for this edition.
+>
+> **Revision of December 2026.** The windowing and feature-extraction code and the scripts of Part II E1–E3 were added to the repository. Checking them against the stored feature matrix showed that the experiments used recordings at **900 and 1500 rpm**, not only at 1500 rpm as previously stated. The affected sections were corrected (items 20–27 of Appendix A). The results themselves do not change.
 
 ---
 
 ## Abstract
 
-This project studies how well neural networks diagnose rolling-bearing faults on bearings they have never seen during training. The data are the Paderborn University Bearing DataCenter recordings at 1500 rpm, which contain two motor phase currents and one vibration channel sampled at 64 kHz. Every experiment is evaluated with a strict **Leave-One-Bearing-Out (LOBO)** protocol: all windows of a physical bearing are held out together. This prevents the optimistic estimates produced by random window splits.
+This project studies how well neural networks diagnose rolling-bearing faults on bearings they have never seen during training. The data are the Paderborn University Bearing DataCenter recordings at 900 and 1500 rpm, which contain two motor phase currents and one vibration channel sampled at 64 kHz. Every experiment is evaluated with a strict **Leave-One-Bearing-Out (LOBO)** protocol: all windows of a physical bearing are held out together. This prevents the optimistic estimates produced by random window splits.
 
 The work has two parts.
 
@@ -29,7 +31,7 @@ The main lesson is that models tend to learn the identity of each physical beari
 
 Most bearing-diagnosis methods rely on vibration signals from dedicated accelerometers. These sensors add acquisition, calibration and wiring costs, which limits their industrial adoption. A cheaper alternative is **Motor Current Signature (MCS)** analysis: the stator currents can be measured through the frequency inverters already installed in the plant.
 
-MCS-based diagnosis is difficult. The mechanical damage reaches the stator only indirectly, modulated by the torque and attenuated by the kinematic chain. The result is a very low-amplitude perturbation on top of a dominant supply-frequency carrier (50 Hz here), together with inverter switching harmonics and process noise.
+MCS-based diagnosis is difficult. The mechanical damage reaches the stator only indirectly, modulated by the torque and attenuated by the kinematic chain. The result is a very low-amplitude perturbation on top of a dominant supply-frequency carrier (100 Hz at 1500 rpm and 60 Hz at 900 rpm in this dataset), together with inverter switching harmonics and process noise.
 
 A second difficulty is methodological. Much of the literature evaluates models with random window splits. When windows from the same physical bearing appear in both the training and the test set, the reported accuracy measures memorization of that bearing, not generalization to new ones.
 
@@ -52,9 +54,23 @@ The proposal planned a multilayer perceptron (MLP) for the feature-based represe
 
 ## 2. Dataset
 
-### 2.1 Operating condition and signals
+### 2.1 Operating conditions and signals
 
-All experiments use the Paderborn University Bearing DataCenter [1] under a single operating condition: **1500 rpm, 0.7 Nm load torque and 1000 N radial force** (file prefix `N15_M07_F10`). The bearings are of type 6203. Three synchronous channels are used, all sampled at $f_s = 64$ kHz:
+All experiments use the Paderborn University Bearing DataCenter [1]. The recordings cover the **four operating conditions** of the dataset, three at 1500 rpm and one at 900 rpm, with 20 recordings of about 4 s per bearing and condition:
+
+| File prefix | Speed | Load torque | Radial force |
+|-------------|:-----:|:-----------:|:------------:|
+| `N15_M07_F10` | 1500 rpm | 0.7 Nm | 1000 N |
+| `N15_M01_F10` | 1500 rpm | 0.1 Nm | 1000 N |
+| `N15_M07_F04` | 1500 rpm | 0.7 Nm | 400 N |
+| `N09_M07_F10` | 900 rpm | 0.7 Nm | 1000 N |
+
+The conditions were not separated: the windows of all of them are pooled in training and in testing. About **75 % of the windows are at 1500 rpm and 25 % at 900 rpm**, in the same proportion for every bearing. This was checked in two ways:
+
+- **Part II:** in the stored feature matrix, the current fundamental lies in the band of 60 Hz (900 rpm) in 25.0 % of the 148,125 windows and in the band of 100 Hz (1500 rpm) in the rest. The share per bearing is between 24.8 % and 25.3 %.
+- **Part I:** the confusion matrix of E3 adds up to 9,680 windows per bearing, which corresponds to 80 recordings of 121 windows, that is, to the four conditions. A single condition would give about 2,420.
+
+The bearings are of type 6203. Three synchronous channels are used, all sampled at $f_s = 64$ kHz:
 
 | Channel | Description |
 |---------|-------------|
@@ -85,15 +101,20 @@ Bearings with combined IR+OR damage (codes `KB…`) are excluded, because their 
 | IR | KI03, KI05, KI07, KI08 (artificial, electric engraver); KI04, KI14, KI16, KI17, KI18, KI21 (real) | mixed |
 | *Excluded (EDM)* | KA01, KI01 | artificial, electrical discharge machining |
 
-The windowed Part II dataset contains **148,125 windows**.
+The windowed Part II dataset contains **148,125 windows** from 28 bearings, about 5,290 per bearing. KI17 appears in the class mapping of the scripts, but the dataset has no windows from it.
 
 ### 2.3 Bearing characteristic frequencies
 
-For the 6203 bearing ($N_b = 8$ rolling elements, ball diameter $d = 6.75$ mm, pitch diameter $D = 28.5$ mm) at a shaft frequency $f_r = 25$ Hz:
+For the 6203 bearing ($N_b = 8$ rolling elements, ball diameter $d = 6.75$ mm, pitch diameter $D = 28.5$ mm) and a shaft frequency $f_r$:
 
-$$\text{BPFO} = \frac{N_b}{2} f_r \left(1 - \frac{d}{D}\right) \approx 76.4\ \text{Hz}, \qquad \text{BPFI} = \frac{N_b}{2} f_r \left(1 + \frac{d}{D}\right) \approx 123.6\ \text{Hz}$$
+$$\text{BPFO} = \frac{N_b}{2} f_r \left(1 - \frac{d}{D}\right), \qquad \text{BPFI} = \frac{N_b}{2} f_r \left(1 + \frac{d}{D}\right)$$
 
-These frequencies are used directly to build the fault-frequency features of Part II.
+| Speed | $f_r$ | BPFO | BPFI |
+|-------|:-----:|:----:|:----:|
+| 1500 rpm | 25 Hz | 76.4 Hz | 123.6 Hz |
+| 900 rpm | 15 Hz | 45.8 Hz | 74.2 Hz |
+
+The fault-frequency features of Part II were built with the **1500 rpm values for all windows**, including those at 900 rpm (see Section 7).
 
 ### 2.4 Structural constraints of the dataset
 
@@ -108,11 +129,16 @@ Two properties of the dataset shape the experimental design. Both are fixed by t
 
 ### 3.1 Windowing
 
-Each continuous record is split with a sliding window of $L = 4096$ samples, which is 64 ms at 64 kHz. At 1500 rpm one shaft revolution takes 40 ms, so each window covers about **1.6 revolutions**. The stride is
+Each continuous record is split with a sliding window of $L$ samples and stride
 
-$$S = L\,(1 - \text{overlap}),$$
+$$S = L\,(1 - \text{overlap}).$$
 
-so a 25 % overlap gives $S = 3072$ samples. Overlaps of 50 % and 25 % were tested in Part I; Part II uses 25 %. Each window inherits the label of its source bearing.
+| | $L$ | Duration | Overlap | $S$ | Revolutions per window (1500 / 900 rpm) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Part I | 4096 | 64 ms | 50 % or 25 % | 2048 or 3072 | 1.6 / 0.96 |
+| Part II | 5120 | 80 ms | 25 % | 3840 | 2.0 / 1.2 |
+
+Each window inherits the label of its source bearing. The code is in [`preprocessing/`](../preprocessing/).
 
 ### 3.2 Leave-One-Bearing-Out (LOBO) validation
 
@@ -257,15 +283,16 @@ Pooled over the 15 LOBO folds. *Acc.* and *Err.* are global values shared by the
 
 ### 5.1 Feature extraction
 
-Each window is described by **272 features**. They are computed on each of the three channels and grouped in five blocks:
+Each window is described by **272 features**: 87 for each of the three channels and 11 that relate the channels to each other. They are computed by [`preprocessing/extractor_features.py`](../preprocessing/extractor_features.py), which produces 300 features and then removes 28 that are constant (the log bands that contain no FFT bin, and a phase-difference feature).
 
 | Block | Features |
 |-------|----------|
-| Temporal | RMS, kurtosis, crest factor, shape factor, skewness, tail and difference-energy descriptors |
-| Spectral (log bands) | Energy in 32 logarithmically spaced bands from 0 Hz to Nyquist, normalized to the total power |
-| Fault frequencies | Energy in ±5 Hz windows around BPFO, BPFI and their first two harmonics; BPFI/BPFO ratio; harmonic ratios; normalized spectral centroid |
-| Hilbert envelope | Envelope kurtosis, envelope spectral energy at BPFO and BPFI, regularity of the amplitude modulation |
-| Wavelet packets | Relative energy of the $2^4 = 16$ terminal nodes of a level-4 `db4` decomposition |
+| Temporal (17 per channel) | Dimensionless descriptors: kurtosis, skewness, crest, shape, impulse, clearance and margin factors, amplitude entropy, tail ratio, energy per quarter of the window, difference energy, zero-crossing rate |
+| Spectral, log bands (23 per channel) | Energy in 32 logarithmically spaced bands from 1 Hz to Nyquist, normalized to the total power; 23 bands contain FFT bins |
+| Spectral, general and fault frequencies (17 per channel) | Energy in six wide bands; spectral centroid, dispersion and entropy; energy within ±3 Hz of BPFO, BPFI, FTF, BSF and the shaft frequency, adding the first four harmonics; residual energy; peak-to-mean ratio; mean spectral kurtosis |
+| Hilbert envelope (14 per channel) | Envelope kurtosis, skewness and crest factor; envelope spectral energy at BPFO, BPFI (first two harmonics), FTF and BSF; BPFI/BPFO ratio; regularity of the amplitude modulation |
+| Wavelet packets (16 per channel) | Relative energy of the $2^4 = 16$ terminal nodes of a level-4 `db4` decomposition |
+| Inter-channel (11 in total) | Correlations between envelopes and between signals; vibration/current ratios at BPFO, BPFI and BSF; envelope-kurtosis ratios; current–vibration coherence |
 
 ### 5.2 Classifier
 
@@ -280,11 +307,13 @@ The feature vector is treated as a one-channel "signal" of length $K$ (the numbe
 | Schedule / epochs | Cosine annealing, 50 epochs | Cosine annealing (η_min = 1e-5), 60 epochs |
 | Batch size | 256 | 256 |
 
+The first column is the architecture described in Deliverable 2, and it matches the E1 script. The E2 and E3 scripts add a fourth convolutional block (256, k = 3), use dense layers 256 → 128 → C, and train for 60 (E2) and 30 (E3) epochs.
+
 ### 5.3 E1 — Seven damage-subtype classes
 
 **Motivation.** The starting hypothesis was that separating damage mechanisms (EDM, drilling, fatigue) would give more cohesive classes than the three classes of Part I. It would also be more informative for maintenance.
 
-**Configuration.** Seven classes: Healthy, IR-EDM, IR-Fatigue, IR-Drilling, OR-EDM, OR-Fatigue and OR-Drilling. Features: Top-50 by ANOVA F-score. There were nine LOBO folds; the held-out bearings, as labeled in that run, were K001, K003, K004 (Healthy), KI03 ("IR-EDM"), KI14 (IR-Fatigue), KI04 ("IR-Drilling"), KA03 ("OR-EDM"), KA15 (OR-Fatigue) and KA04 ("OR-Drilling"). The labels in quotes do not match the dataset documentation (see Appendix A).
+**Configuration** ([`models/cnn_lobo_7clases.py`](../models/cnn_lobo_7clases.py)). Seven classes: Healthy, IR-EDM, IR-Fatigue, IR-Drilling, OR-EDM, OR-Fatigue and OR-Drilling. Features: Top-50 by ANOVA F-score. There were nine LOBO folds; the held-out bearings, as labeled in that run, were K001, K003, K004 (Healthy), KI03 ("IR-EDM"), KI14 (IR-Fatigue), KI04 ("IR-Drilling"), KA03 ("OR-EDM"), KA15 (OR-Fatigue) and KA04 ("OR-Drilling"). The labels in quotes do not match the dataset documentation (see Appendix A).
 
 ![E1: LOBO accuracy per held-out bearing (7 classes). The dotted red line is chance level (14.3 %).](figures/p2_e1_per_bearing.png)
 
@@ -300,15 +329,19 @@ The two bearings that are confused with each other, KI03 and KA03, both carry **
 
 ### 5.4 E2 — Five classes, EDM as a single class
 
-**Configuration.** Five classes: Healthy, IR, EDM (IR and OR together), OR-Wear and OR-Drilling. Features: Top-80 by F-score. Five folds: K003 (Healthy), KI01 (IR), KA09 ("EDM"), KA22 (OR-Wear) and KA07 (OR-Drilling).
+**Configuration** ([`models/cnn_lobo_v6.py`](../models/cnn_lobo_v6.py)). Five classes: Healthy, IR, EDM, OR-Wear and OR-Drilling. The original report describes the EDM class as "IR and OR together"; in the script it holds only the OR bearings KA03 and KA09, while KI03 and KI08 belong to the IR class. Features: Top-80 by F-score. Five folds: K003 (Healthy), KI01 (IR), KA09 ("EDM"), KA22 (OR-Wear) and KA07 (OR-Drilling).
+
+![E2: LOBO accuracy per held-out bearing (5 classes with EDM). Mean 60.4 %. The dotted red line is chance level (20 %).](figures/p2_e2_per_bearing.png)
 
 **Results.** Mean LOBO accuracy **60.4 %**. Per bearing: K003 99.9 %, KI01 63.5 %, KA09 0.0 %, KA22 58.9 %, KA07 79.7 %. The 0 % on KA09 was originally attributed to the variability inside the EDM class. However, KA09 is a **drilled** bearing according to the dataset documentation and the final code, so a prediction other than "EDM" may well have been physically correct. This fold is mislabeled and is not evidence about EDM.
 
 ### 5.5 E3 — Five classes, without EDM
 
-**Configuration.** Five classes: Healthy, IR, OR-Engraved, OR-Wear and OR-Drilling. Features: Top-80 by F-score.
+**Configuration** ([`models/cnn_lobo_v9.py`](../models/cnn_lobo_v9.py)). Five classes: Healthy, IR, OR-Engraved, OR-Wear and OR-Drilling. Features: Top-80 by F-score. In the script, the excluded bearings are KA03 and KI05; the EDM bearings KA01 and KI01 are still present, as OR-Engraved and IR.
 
-**Results.** The report gives a mean LOBO accuracy of **65.6 %**, with held-out bearings K003, KI01, KA05, KA04 and KA07, and states that KA05 (OR-Engraved) reaches only 19.7 %. The figure shipped with the report shows a different run instead: mean 65.2 %, with KA06 (OR-Engraved) at 0.0 %, K003 at 92.9 %, KA07 at 58.8 %, KA04 at 96.0 % and KI01 at 78.2 %. In both cases the OR-Engraved bearing is the weakest. Two further notes: KI01 is an EDM bearing evaluated as "IR", and KA04 (real damage) appears as "OR-Drilling" in the original text.
+![E3: LOBO accuracy per held-out bearing (5 classes). Mean 65.6 %. The dotted red line is chance level (20 %).](figures/p2_e3_per_bearing.png)
+
+**Results.** Mean LOBO accuracy **65.6 %**. Per bearing: K003 92.7 %, KA05 19.7 %, KA07 67.1 %, KA04 69.5 %, KI01 79.0 %. The figure printed in the original report belongs to a different run: mean 65.2 %, with KA06 (OR-Engraved) at 0.0 %, K003 at 92.9 %, KA07 at 58.8 %, KA04 at 96.0 % and KI01 at 78.2 %. In both cases the OR-Engraved bearing is the weakest. KI01 is an EDM bearing evaluated as "IR".
 
 ### 5.6 E4 — SOM as a visualization tool
 
@@ -411,10 +444,11 @@ The SOM-purity ranking favors motor-current descriptors (`tail_ratio`, `diff_ene
 
 ## 7. Limitations and threats to validity
 
-- **The feature selection uses labels from the test bearings.** In E5/E6, the SOM-purity ranking is computed once, on windows from all bearings, *including those held out in the LOBO folds*. The global `RobustScaler` applied before the ranking is also fitted on all data. The per-fold training of the CNN is clean, but the choice of the 30 features has seen test labels, so 74.3 % may be optimistic. A rigorous evaluation would recompute the ranking inside each fold, from the training bearings only. The E4 SOM also uses all data, but it is only used for visualization. The original reports do not say whether the F-score rankings of E1–E3 were computed per fold.
+- **The feature selection uses labels from the test bearings.** In E5/E6, the SOM-purity ranking is computed once, on windows from all bearings, *including those held out in the LOBO folds*. The global `RobustScaler` applied before the ranking is also fitted on all data. The per-fold training of the CNN is clean, but the choice of the 30 features has seen test labels, so 74.3 % may be optimistic. A rigorous evaluation would recompute the ranking inside each fold, from the training bearings only. The E4 SOM also uses all data, but it is only used for visualization. The F-score rankings of E1–E3 do not have this problem: the scripts compute them inside each fold, from the training bearings only.
 - **Inconsistent label mappings in E1–E3.** Several bearings were assigned subtypes that disagree with the dataset documentation and with the final code (Appendix A). The interpretation of E1–E3 has been revised accordingly in this edition, but those experiments were not re-run.
 - **Few bearings per class and few folds.** Part II evaluates 5–9 held-out bearings, one per class. A single difficult bearing can move the mean by several points, and no confidence interval is available.
-- **Single operating condition.** All results are for 1500 rpm / 0.7 Nm / 1000 N. Generalization to other loads and speeds was not studied.
+- **Mixed operating conditions.** The windows of 900 rpm (25 %) and 1500 rpm (75 %), and of three load settings, are pooled in training and testing. The results are therefore averages over the four conditions, and accuracy was not reported separately for each speed. Generalization to an unseen speed or load was not studied either, because every condition is present in training.
+- **Fault frequencies fixed at 1500 rpm.** The BPFO, BPFI, FTF, BSF and shaft-frequency features use the 1500 rpm values for every window. In the 900 rpm windows these bands do not contain the corresponding fault frequency. In particular, the BPFI at 900 rpm (74.2 Hz) falls inside the band that is computed as BPFO (76.4 ± 3 Hz), so for those windows the "BPFO" features measure inner-race energy. The band limits should scale with the shaft speed.
 - **Comparison with the literature.** The baselines of Lessmeier et al. use a different setup. The comparisons with them (for example "E6 exceeds the SVM baseline of 68.5 %") are indicative only.
 - **Figures in Spanish.** The figures are the original script outputs, with Spanish labels. The captions translate the key terms.
 
@@ -425,22 +459,30 @@ The SOM-purity ranking favors motor-current descriptors (`tail_ratio`, `diff_ene
 ### 8.1 Code map
 
 | Experiment | Script in this repository | Notes |
-|------------|---------------------------|-------|
-| Part I, E2–E6 | [`models/mcsa_cnn_fft.py`](../models/mcsa_cnn_fft.py) | Final version of the log-FFT CNN. The default configuration uses the current channels. E1 (raw signal), E4 (fusion without FFT) and E6 (3-channel fusion) were earlier variants and are not included as separate scripts. |
+|--------------------|--------------------------------------|------------------------------------------------|
+| Part I, E2, E3, E5 | [`models/mcsa_cnn_fft.py`](../models/mcsa_cnn_fft.py) | Final version of the log-FFT CNN. Uses the current channels. E1 (raw signal) and E4 (fusion without FFT) were earlier variants and are not included as separate scripts. |
+| Part I, E6 | [`models/mcsa_cnn_fft_3canales.py`](../models/mcsa_cnn_fft_3canales.py) | 3-channel fusion with log-FFT. It uses wider convolutional layers (48, 96 and 192 filters). |
 | Part II, E4 | [`som/som_paderborn_v3.py`](../som/som_paderborn_v3.py) | 50×50 visualization SOM |
 | Part II, E5 + E6 | [`models/cnn_lobo_v12.py`](../models/cnn_lobo_v12.py) | SOM-purity ranking followed by the LOBO CNN (best result) |
 | Not reported | [`models/cnn_lobo_v13.py`](../models/cnn_lobo_v13.py) | Alternative ranking by inter/intra-class distance on a 25×25 SOM; not part of the deliverables |
-| Part II, E1–E3 | — | Not included |
-| Windowing, feature extraction | — | Not included yet. The scripts expect the `.npy` files described in [`data/README.md`](../data/README.md). |
+| Part II, E1 | [`models/cnn_lobo_7clases.py`](../models/cnn_lobo_7clases.py) | Seven damage-subtype classes |
+| Part II, E2 | [`models/cnn_lobo_v6.py`](../models/cnn_lobo_v6.py) | Five classes with EDM |
+| Part II, E3 | [`models/cnn_lobo_v9.py`](../models/cnn_lobo_v9.py) | Five classes without an EDM class |
+| Part I, windowing | [`preprocessing/ventaneo_dataset.py`](../preprocessing/ventaneo_dataset.py) | Joins the two original scripts (consolidation and windowing) in one step that uses less disk and memory |
+| Part II, windowing and features | [`preprocessing/extractor_features.py`](../preprocessing/extractor_features.py) | Same computation as the original script, with configurable paths and an optional filter by operating condition |
+
+The scripts of E1–E3 keep the label mappings with which the experiments were run, including the ones corrected in Appendix A.
+
+The preprocessing scripts in their published form were checked with small synthetic recordings, and the features were compared with those of the original extractor. They were not run again on the full dataset (about 20 GB), so the results in this report come from the original runs.
 
 ### 8.2 Running the code
 
-1. Download the dataset from the official Paderborn University Bearing DataCenter and place the `.mat` files in `data/raw/`.
-2. Generate the windowed tensors and the feature matrices in `data/processed/` (see [`data/README.md`](../data/README.md)).
-3. Install the dependencies with `pip install -r requirements.txt`.
+1. Install the dependencies with `pip install -r requirements.txt`.
+2. Download the dataset (about 20 GB) from the official Paderborn University Bearing DataCenter and place the `.mat` files in `data/raw/`.
+3. Generate the windowed tensors with `python preprocessing/ventaneo_dataset.py` (Part I) and the feature matrix with `python preprocessing/extractor_features.py` (Part II). Both process every operating condition found in `data/raw/`, as in the experiments; `--condicion N15_M07_F10` restricts them to one. See [`data/README.md`](../data/README.md).
 4. Run the scripts from the repository root, for example `python models/cnn_lobo_v12.py`. To read the data from another folder, set the `PADERBORN_DATA_DIR` environment variable.
 
-All scripts use the random seed 42 and use a CUDA GPU automatically when one is available. GPU non-determinism means small run-to-run differences are expected.
+The SOMs use the random seed 42; the CNN training is not seeded. The training scripts use a CUDA GPU automatically when one is available. Small run-to-run differences are expected.
 
 ---
 
@@ -452,7 +494,7 @@ All scripts use the random seed 42 and use a CUDA GPU automatically when one is 
 4. **SOM-purity feature selection works better than supervised F-score selection.** Thirty features ranked by SOM purity give 74.3 % mean LOBO accuracy, against 65.6 % for 80 F-score features with the same taxonomy. The ranking favors motor-current descriptors. This result is subject to the leakage caveat of Section 7.
 5. **Healthy-bearing detection is the most robust task.** It reaches 100 % in E6 and above 90 % in most configurations, although some healthy bearings fail in individual runs (K002 in Part I, K004 at 49 % in Part II E1).
 
-**Future work:** compute the feature ranking inside each LOBO fold; evaluate every bearing in Part II (full LOBO instead of a fixed subset); extend the study to the other operating conditions; and publish the windowing and feature-extraction code.
+**Future work:** compute the feature ranking inside each LOBO fold; evaluate every bearing in Part II (full LOBO instead of a fixed subset); scale the fault-frequency bands with the shaft speed; and report the accuracy separately at 900 and 1500 rpm.
 
 ---
 
@@ -477,17 +519,30 @@ This edition corrects the following points of the original Spanish reports (arch
 | # | Original | Correction | Evidence |
 |---|----------|------------|----------|
 | 8 | Table 1 assigns damage subtypes such as "IR-Drilling: KI04, KI07", "OR-Drilling: KA04" and "OR-Fatigue: KA03, KA06" | Mapping by damage origin as in Section 2.2 (for example, KA04 is real damage, KA03/KA06 are electric engraver, and there are no IR drilled bearings) | Final code `cnn_lobo_v12.py`; dataset documentation [1] |
-| 9 | "148,125 windows from 28 bearings" | Table 1 lists 26 bearings; the final code maps 29 (including KA09, KI08, KI17). The per-subtype window counts of Table 1 are not reproduced here because they follow the incorrect grouping | D2 Table 1; `cnn_lobo_v12.py` |
+| 9 | "148,125 windows from 28 bearings" | The total is correct: the feature matrix has 148,125 windows from 28 bearings. Table 1 lists only 26 of them, and the final code also maps KI17, which has no windows. The per-subtype window counts of Table 1 are not reproduced here because they follow the incorrect grouping | Stored feature matrix; D2 Table 1; `cnn_lobo_v12.py` |
 | 10 | E1 folds: IR-EDM = KI01, OR-EDM = KA02 | The run held out KI03 and KA03 as "EDM". Both are electric-engraver bearings. KA02 is not used by any script in the repository | D2 Figure 1 (fold labels) |
 | 11 | E1 mean 35.5 % | The per-bearing values in the figure average 34.2 % | D2 Figure 1 |
 | 12 | E1 conclusion: "EDM is not separable between IR and OR" | The confused bearings (KI03, KA03) are electric-engraver bearings. Restated as "the same artificial mechanism is not separable between IR and OR" | Items 8 and 10 |
 | 13 | E2: the 0 % on the EDM fold is attributed to EDM variability | The held-out "EDM" bearing was KA09, which is a drilled bearing; the fold is mislabeled | D2 Figure 3 legend; `cnn_lobo_v12.py` |
-| 14 | E3 text: KA05 at 19.7 %, mean 65.6 % | The figure shows a different run: KA06 at 0.0 %, mean 65.2 %. Both are reported here | D2 Figure 4 |
+| 14 | E3 text: KA05 at 19.7 %, mean 65.6 % | The text is correct. The printed figure shows a different run: KA06 at 0.0 %, mean 65.2 %. The matching figure is included here | D2 Figure 4; output of `cnn_lobo_v9.py` |
 | 15 | Figure 6 described as part of the 50×50 SOM analysis | Figure 6 comes from a 25×25 SOM, so it is a different map from the 50×50 hit map | Title of D2 Figure 6 |
 | 16 | E5: "univariate SOM" without size; Figure 7 titled "(50×50)" | The code trains one 5×5 SOM per feature (20,000 iterations, 10,000-window subsample) | `cnn_lobo_v12.py` |
 | 17 | Table 2: one architecture for all experiments (50 epochs, kernels 7/5/3, two dense layers) | E6 uses kernels 5/3/3, one hidden dense layer (128, dropout 0.4) and 60 epochs; both are documented in Section 5.2 | `cnn_lobo_v12.py` |
 | 18 | Conclusion: "Healthy exceeds 90 % in all experiments" | K004 reached 49.0 % in E1 | D2 Figure 1 |
 | 19 | Progression table skips E5 | E5 (the ranking step) added | — |
+
+**Revision of December 2026** (these points also affected the first version of this report and the README)
+
+| # | Previous statement | Correction | Evidence |
+|---|----------|------------|----------|
+| 20 | All experiments use only 1500 rpm / 0.7 Nm / 1000 N (D1 §2.1, D2) | The four operating conditions were pooled: 75 % of the windows at 1500 rpm and 25 % at 900 rpm | Stored feature matrix; window counts of D1; the original scripts do not filter by condition |
+| 21 | Part II uses windows of 4096 samples | 5120 samples, with stride 3840 | `extractor_features.py`; the non-empty log bands of the stored matrix match 5120 and not 4096 |
+| 22 | Supply-frequency carrier of 50 Hz | 100 Hz at 1500 rpm and 60 Hz at 900 rpm | Stored feature matrix |
+| 23 | Fault-frequency energy within ±5 Hz and two harmonics; RMS among the temporal features | ±3 Hz; four harmonics in the spectrum and two in the envelope; RMS is not a feature, all temporal descriptors are dimensionless | `extractor_features.py` |
+| 24 | E2: EDM class with IR and OR bearings | Only OR bearings (KA03, KA09) | `cnn_lobo_v6.py` |
+| 25 | E3: EDM bearings removed | KA01 and KI01 were still used, as OR-Engraved and IR; the excluded bearings were KA03 and KI05 | `cnn_lobo_v9.py` |
+| 26 | One architecture and 50 epochs for E1–E3 | E2 and E3 have a fourth convolutional block and use 60 and 30 epochs | `cnn_lobo_v6.py`, `cnn_lobo_v9.py` |
+| 27 | Part I E6 uses the same layers as E3 | E6 uses 48, 96 and 192 filters | `mcsa_cnn_fft_3canales.py` |
 
 **Repository README (before this edition):** the Part I bearing list (same as item 1), the E2 numbers, the optimizer of Part I (Adam with weight decay, not AdamW) and the input channels were corrected to match this report.
 
